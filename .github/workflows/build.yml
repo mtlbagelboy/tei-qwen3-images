@@ -1,0 +1,57 @@
+name: build-tei-qwen3
+
+# Builds Qwen3-Embedding-4B baked into TEI, one image per CUDA arch.
+# Pushes to ghcr.io/<owner>/tei-qwen3-embedding-4b:{89,86,ampere,hopper}.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - base: ghcr.io/huggingface/text-embeddings-inference:89-1.9
+            tag: "89"        # Ada Lovelace — L40S, RTX 4090
+          - base: ghcr.io/huggingface/text-embeddings-inference:86-1.9
+            tag: "86"        # Ampere CC 8.6 — A40, RTX A6000, A5000
+          - base: ghcr.io/huggingface/text-embeddings-inference:1.9
+            tag: ampere      # Ampere CC 8.0 — A100, A30
+          - base: ghcr.io/huggingface/text-embeddings-inference:hopper-1.9
+            tag: hopper      # Hopper — H100
+    steps:
+      - uses: actions/checkout@v4
+
+      # The baked image is ~12 GB (TEI base + 8 GB model). Default runner disk
+      # is too tight — reclaim ~30 GB of preinstalled toolchains first.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          large-packages: false
+          docker-images: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: |
+            TEI_BASE=${{ matrix.base }}
+          tags: ghcr.io/${{ github.repository_owner }}/tei-qwen3-embedding-4b:${{ matrix.tag }}
+          provenance: false
